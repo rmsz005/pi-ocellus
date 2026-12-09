@@ -1,0 +1,68 @@
+[Unit]
+Description=ocellus - camera server: owns the camera (libcamera), serves stills, focus and H.264 on /run/ocellus/ocellus.sock
+
+[Service]
+ExecStart=/usr/local/bin/ocellus
+# Root's own settings (e.g. OCELLUS_CAMERA_WAIT): root:root, mode 644. No
+# client may write it, as it can set any variable (LD_PRELOAD).
+EnvironmentFile=-/etc/ocellus/env
+Environment=LIBCAMERA_LOG_LEVELS=*:WARN
+# The colour profile tintype picks: one line with a name like
+# ov5647_noir.json, read at start-up. ocellus accepts only the name of a file
+# in /usr/share/libcamera/ipa/rpi/vc4 (src/tuning_file.h); ProtectSystem=strict
+# below leaves it readable.
+Environment=OCELLUS_TUNING_FILE=/var/lib/tintype/ocellus/tuning
+# STILL writes only below this directory (tintype's data: photos and preset
+# previews). Keep it in step with ReadWritePaths below.
+Environment=OCELLUS_STILL_DIR=/var/lib/tintype
+# Keep the default (true): ocellus prefixes its log lines with <3>/<4>/<6> priorities (ADR 0010).
+SyslogLevelPrefix=true
+Restart=always
+RestartSec=2
+# Optional: keep ocellus responsive under load (uncomment to raise its priority).
+#Nice=-5
+
+# Its own user (make install creates it). The camera's devices are group
+# video: /dev/video* (unicam, ISP, H.264 and JPEG encoders), /dev/v4l-subdev*
+# (the sensor), /dev/media* and /dev/dma_heap/* (deploy/udev).
+User=ocellus
+Group=ocellus
+SupplementaryGroups=video
+# The socket's directory: group ocellus may connect (tintype is in it).
+RuntimeDirectory=ocellus
+RuntimeDirectoryMode=0750
+StateDirectory=ocellus
+StateDirectoryMode=0750
+UMask=0022
+
+# Sandbox: everything read-only but its own directories and the photo
+# directories (group-writable for ocellus, see tintype's make install).
+ProtectSystem=strict
+ReadWritePaths=-/var/lib/tintype/photos -/var/lib/tintype/previews
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Only the Unix socket; netlink for libcamera's device enumeration (udev).
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# Not set on purpose: PrivateDevices (needs the camera), PrivateUsers (would
+# hide the video group), ProtectClock (adds a device allow-list that blocks
+# the camera), DevicePolicy (device names to check on the Pi first).
+
+[Install]
+WantedBy=multi-user.target

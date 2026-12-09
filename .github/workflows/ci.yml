@@ -1,0 +1,131 @@
+# Unit tests, the ARMv6 cross-build and the ocellusctl tool. Also called by
+# release.yml, which attaches the binary this workflow uploads.
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: Version baked into ocellus (the release tag)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  VERSION: ${{ inputs.version || format('dev-{0}', github.sha) }}
+  # The container user does not own the checkout: git refuses it, so Go cannot stamp VCS info (git config from the environment).
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: "*"
+
+jobs:
+  # Jobs are chained with needs: so that cheap checks run first.
+  commits:
+    name: Commit messages (Conventional Commits)
+    runs-on: ubuntu-24.04
+    container: golang:1.26-bookworm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A new branch or a rewritten history has no usable base: check the last commit.
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$BASE" "$HEAD"; then
+            BASE="$HEAD~1"
+          fi
+          tools/check-commit-msg.sh --range "$BASE..$HEAD"
+
+  test:
+    name: Unit tests (${{ matrix.cxx }})
+    needs: [commits, ocellusctl]
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    strategy:
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends make g++ clang pkgconf libjpeg-dev
+      - run: make test TEST_CXX=${{ matrix.cxx }}
+
+  build:
+    name: Build ocellus (ARMv6 hard-float, clang + Pi sysroot)
+    needs: test
+    runs-on: ubuntu-24.04
+    # The job runs in the cross-compiler image's base (cross/Dockerfile) and does
+    # what `make build` does, without docker run.
+    container: debian:trixie-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends clang lld make pkgconf file binutils ca-certificates curl
+      # The sysroot is built from the Raspbian + Raspberry Pi archives (same
+      # packages as on the Pi). Cached until the script or keys change; bump
+      # the number in the key to pick up newer archive versions.
+      - name: Cache sysroot
+        id: sysroot
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .sysroot
+          key: sysroot-1-${{ hashFiles('cross/debs-sysroot.sh', 'cross/keys/*') }}
+      - name: Build sysroot
+        if: steps.sysroot.outputs.cache-hit != 'true'
+        run: mkdir -p .sysroot && cross/debs-sysroot.sh .sysroot
+      - name: Sysroot versions
+        run: grep -E '^(libcamera0|libjpeg62-turbo |libc6 |libstdc\+\+6 )' .sysroot/MANIFEST
+      - name: Build
+        run: |
+          # ${{ github.workspace }} is the host path, not the one in the container: use $PWD.
+          export PKG_CONFIG_SYSROOT_DIR="$PWD/.sysroot" PKG_CONFIG_LIBDIR="$PWD/.sysroot/usr/lib/arm-linux-gnueabihf/pkgconfig"
+          CROSS_CXX="clang++ --target=arm-linux-gnueabihf -march=armv6kz -mfpu=vfp -mfloat-abi=hard -marm --sysroot=$PWD/.sysroot --gcc-install-dir=$PWD/.sysroot/usr/lib/gcc/arm-linux-gnueabihf/14"
+          make -j2 ocellus CXX="$CROSS_CXX" LDFLAGS=-fuse-ld=lld BUILD=build-cross VERSION="$VERSION" > build.log 2>&1 && exit 0
+          grep -E 'error|Error|undefined|cannot' build.log | head -8 | while IFS= read -r l; do echo "::error::$l"; done
+          { echo "pwd=$PWD"; ls .sysroot .sysroot/usr/include/c++ .sysroot/usr/lib/gcc/arm-linux-gnueabihf 2>&1 | head -20; $CROSS_CXX -v -fsyntax-only -x c++ /dev/null 2>&1 | head -30; } | tr '\n' '|' | sed 's/^/::warning::/'; echo
+          tail -n 40 build.log
+          exit 1
+      - name: Check binary is ARMv6 EABI5 hard-float
+        run: |
+          file ocellus | tee /dev/stderr | grep -q 'ELF 32-bit LSB pie executable, ARM, EABI5.*interpreter /lib/ld-linux-armhf.so.3'
+          readelf -A ocellus | tee /dev/stderr > attrs
+          grep -Eq 'Tag_CPU_arch: v6(KZ)?$' attrs   # no ARMv7 code (crt objects make it plain v6)
+          grep -q 'Tag_FP_arch: VFPv2' attrs
+          grep -q 'Tag_ABI_VFP_args: VFP registers' attrs
+          cp ocellus ocellus-linux-armv6
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ocellus-linux-armv6
+          path: ocellus-linux-armv6
+          if-no-files-found: error
+
+  ocellusctl:
+    name: ocellusctl (go vet, build)
+    runs-on: ubuntu-24.04
+    container: golang:1.26-bookworm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          test -z "$(gofmt -l tools)"
+          go vet ./...
+          GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 go build -o /dev/null ./tools/ocellusctl

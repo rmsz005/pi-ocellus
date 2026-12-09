@@ -1,0 +1,8 @@
+# libcamera allocates camera buffers from the CMA dma-heap. Raspberry Pi OS
+# gives its devices to group video; other images (e.g. DietPi) may leave them
+# root-only. ocellus runs as its own user in group video.
+SUBSYSTEM=="dma_heap", GROUP="video", MODE="0660"
+# With cma= on the kernel command line the CMA heap is named
+# default_cma_region, but libcamera and rpicam-apps only look for
+# /dev/dma_heap/linux,cma. udev adds that name (before, a root unit did).
+SUBSYSTEM=="dma_heap", KERNEL=="default_cma_region", SYMLINK+="dma_heap/linux,cma"

@@ -1,0 +1,10 @@
+/ocellus
+/build/
+/build-cross/
+/tools/ocellusctl/ocellusctl
+/.sysroot/
+.DS_Store
+/.release/
+.ci/
+/ocellus-linux-armv6
+/camd
