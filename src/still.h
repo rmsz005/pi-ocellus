@@ -13,7 +13,7 @@
 struct StillJob {
 	std::string jpegPath;
 	std::string thumbPath;
-	std::string previewPath; // a larger copy for timelapse players (RFD 0013 in tintype); "" = none
+	std::string previewPath; // a larger copy for timelapse players; "" = none
 	unsigned previewWidth = 0; // at most this wide; 0 = the live frame's width
 	unsigned previewHeight = 0; // with previewWidth: exactly width x height (centre-cropped), if the live frame is that large
 	int quality = 93;

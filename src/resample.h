@@ -1,5 +1,5 @@
-// Resampling a YUV420 frame to an exact size, for the fixed-size preview
-// (RFD 0014 in tintype): centre-crop to the target's aspect ratio, then
+// Resampling a YUV420 frame to an exact size, for the fixed-size preview:
+// centre-crop to the target's aspect ratio, then
 // area-average. Integer arithmetic only, cheap on the Pi Zero's ARMv6.
 #pragma once
 

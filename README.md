@@ -1,42 +1,88 @@
+<div align="center">
+
 # ocellus
 
-A camera server for the Raspberry Pi. It owns the camera and serves live
-H.264 video, full-resolution photos and focus measurements to any number of
-clients, and stays light enough for a Pi Zero W.
+**A camera server for the Raspberry Pi: one process owns the camera and shares live video, full-resolution photos and focus measurements with any number of clients. Light enough for a Pi Zero W.**
 
-Files: socket and focus images in `/run/ocellus/`, exposure memory in
-`/var/lib/ocellus/`, optional environment (e.g. `OCELLUS_CAMERA_WAIT`) in
-`/etc/ocellus/env` (root's: `root:root`, mode 644; no client writes it).
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/rmsz005/pi-ocellus?include_prereleases&sort=semver)](https://github.com/rmsz005/pi-ocellus/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/rmsz005/pi-ocellus/ci.yml?branch=main&label=CI)](https://github.com/rmsz005/pi-ocellus/actions/workflows/ci.yml)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C.svg)](docs/adr/0003-cpp-on-libcamera.md)
+[![Raspberry Pi Zero W](https://img.shields.io/badge/Raspberry%20Pi-Zero%20W%20%7C%20Zero%202%20W%20%7C%203%20%7C%204-c51a4a.svg)](#requirements)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-The colour profile (libcamera tuning file) comes from a file of the client's,
-`OCELLUS_TUNING_FILE` (set in the unit: `/var/lib/tintype/ocellus/tuning`). It
-holds one line, only a name like `ov5647_noir.json`. At start-up ocellus
-accepts the name only if it is at most 100 bytes of `A-Z a-z 0-9 _ . -`, does
-not start with `.`, ends in `.json` and is a file in
-`/usr/share/libcamera/ipa/rpi/vc4`; then it sets `LIBCAMERA_RPI_TUNING_FILE`
-to that file. Otherwise it logs a warning and starts with the default. No
-file: libcamera's default, or what root set in `/etc/ocellus/env`.
+[Features](#features) ·
+[Screenshots](#screenshots) ·
+[Architecture](#architecture) ·
+[Quick start](#quick-start) ·
+[Configuration](#configuration) ·
+[Protocol](#protocol) ·
+[Benchmarks](#benchmarks) ·
+[FAQ](#faq) ·
+[Docs](#documentation) ·
+[Contributing](#contributing)
 
-It runs as its own user `ocellus` (in group `video` for the camera) in a
-systemd sandbox (`deploy/systemd/ocellus.service`); clients reach the socket
-through group `ocellus`. `STILL` writes only inside one directory,
-`OCELLUS_STILL_DIR` (default `/var/lib/tintype`, set in the unit): every path
-must be absolute, normalised and, with symlinks resolved, inside it, or the
-reply is `ERR`.
+<img src="docs/img/hero.png" alt="Illustration: the ocellus socket protocol on the left, the camera pipeline on the right" width="900">
 
-At start-up, if no camera is found yet (after a reboot the kernel may still be
-setting it up), ocellus logs one warning and looks again every second for up
-to 30 s before failing with "no camera detected". Set
-`OCELLUS_CAMERA_WAIT=<seconds>` in `/etc/ocellus/env` to change that (`0` =
-do not wait).
+<sub>Illustration of the socket protocol and the pipeline (not a screenshot: ocellus has no interface of its own).</sub>
+
+</div>
+
+> **Status: early.** It speaks a small socket protocol (below). Its first
+> client, **[tintype](https://github.com/rmsz005/pi-tintype)** (its own
+> repository), turns that into a browser dashboard, MP4 live video and RTSP;
+> standard endpoints in ocellus itself are discussed in
+> [RFD 0001](docs/rfd/0001-standard-endpoints.md).
 
 An *ocellus* is the small, simple eye many insects have next to their main
 eyes: cheap, always there, very efficient.
 
-> Status: early. It speaks a small socket protocol (below). Its first client,
-> **tintype** (its own repository), turns that into a browser
-> dashboard, MP4 live video and RTSP; standard endpoints in ocellus itself are
-> discussed in [RFD 0001](docs/rfd/0001-standard-endpoints.md).
+## Features
+
+* :camera: **One camera pipeline, shared.** Live video, photos and focus
+  measurements come from the same running camera, so clients never fight over it.
+* :zap: **Full-resolution photos from the live pipeline**, with the same exposure
+  as the live view: 1.8 s with the camera running, 2.9 s from cold, 1.6 s when a
+  client sends `WAKE` a few seconds ahead (Pi Zero W, 5 MP OV5647).
+* :movie_camera: **Hardware H.264 live view** at 1280x960, encoded by the Pi's
+  VideoCore, with the date and time drawn into the picture.
+* :mag: **Focus assist:** sharpness score, motion detection and a full-resolution
+  crop of a box you choose, twice a second on a Pi Zero; the box follows the
+  subject if the camera moves.
+* :bulb: **Fast, stable auto exposure** that starts from the last converged
+  exposure (one per profile, such as day and night), so a photo from cold is
+  neither black nor washed out.
+* :sleeping: **On demand.** The camera starts with the first client and stops 10 s
+  after the last one; hung pipelines are detected and restarted.
+* :lock: **Sandboxed.** Runs as its own user in a systemd sandbox; photos can only
+  be written inside one directory.
+* :package: **Small:** C++17 directly on libcamera; 16 MB of RAM with the camera off (Pi Zero W).
+
+## Screenshots
+
+ocellus has no interface of its own. These are tintype, its first client,
+showing demo photos (a drawn seedling on a window sill, made for this README).
+
+| Photos | Timelapse player |
+|---|---|
+| ![tintype photo library](docs/img/client-photos.png) | ![tintype timelapse player](docs/img/client-timelapse.png) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    C["Clients<br/>(tintype, scripts, ocellusctl)"] <-->|"line protocol<br/>Unix socket"| O["ocellus (C++17)"]
+    O --> L["libcamera<br/>(ISP, auto exposure)"]
+    L --> S[("Camera sensor<br/>one mode")]
+    L -->|"1280x960 live stream"| H["VideoCore<br/>H.264 encoder"]
+    L -->|"full-resolution stills"| J["libjpeg-turbo<br/>JPEG"]
+    H -->|"STREAM: framed H.264"| C
+    J -->|"STILL: file on disk"| C
+```
+
+One sensor mode feeds two streams: a full-resolution still stream and a live
+stream encoded in hardware. Details: [ADR 0001](docs/adr/0001-a-camera-server-owns-the-camera.md),
+[ADR 0002](docs/adr/0002-one-pipeline-two-streams.md).
 
 ## Requirements
 
@@ -83,7 +129,45 @@ systemctl daemon-reload && systemctl enable --now ocellus
 
 Update: repeat step 2 with the new tag.
 
-## What it does
+## Configuration
+
+ocellus has no command-line options to learn; it is configured by the systemd
+unit (`deploy/systemd/ocellus.service`) and an optional environment file.
+
+| Setting | Where | Default | What it does |
+|---|---|---|---|
+| `OCELLUS_CAMERA_WAIT` | `/etc/ocellus/env` | 30 (seconds) | How long to look for a camera at start-up before failing with "no camera detected". `0` = do not wait. |
+| `OCELLUS_TUNING_FILE` | the unit | `/var/lib/tintype/ocellus/tuning` | A file with one line, the name of a libcamera tuning file such as `ov5647_noir.json` (the colour profile). |
+| `OCELLUS_STILL_DIR` | the unit | `/var/lib/tintype` | The one directory `STILL` may write in. |
+| `LIBCAMERA_RPI_TUNING_FILE` | set by ocellus, or by root in `/etc/ocellus/env` | libcamera's default | The tuning file libcamera loads. |
+
+Files: the socket and focus images are in `/run/ocellus/`, the exposure memory
+in `/var/lib/ocellus/`, and the optional environment in `/etc/ocellus/env`
+(root's: `root:root`, mode 644; no client writes it).
+
+The colour profile (libcamera tuning file) comes from a file of the client's,
+`OCELLUS_TUNING_FILE` (set in the unit: `/var/lib/tintype/ocellus/tuning`). It
+holds one line, only a name like `ov5647_noir.json`. At start-up ocellus
+accepts the name only if it is at most 100 bytes of `A-Z a-z 0-9 _ . -`, does
+not start with `.`, ends in `.json` and is a file in
+`/usr/share/libcamera/ipa/rpi/vc4`; then it sets `LIBCAMERA_RPI_TUNING_FILE`
+to that file. Otherwise it logs a warning and starts with the default. No
+file: libcamera's default, or what root set in `/etc/ocellus/env`.
+
+It runs as its own user `ocellus` (in group `video` for the camera) in a
+systemd sandbox (`deploy/systemd/ocellus.service`); clients reach the socket
+through group `ocellus`. `STILL` writes only inside one directory,
+`OCELLUS_STILL_DIR` (default `/var/lib/tintype`, set in the unit): every path
+must be absolute, normalised and, with symlinks resolved, inside it, or the
+reply is `ERR`.
+
+At start-up, if no camera is found yet (after a reboot the kernel may still be
+setting it up), ocellus logs one warning and looks again every second for up
+to 30 s before failing with "no camera detected". Set
+`OCELLUS_CAMERA_WAIT=<seconds>` in `/etc/ocellus/env` to change that (`0` =
+do not wait).
+
+## How it works, in detail
 
 * **One camera pipeline, shared.** One sensor mode with two outputs: a
   full-resolution still stream and a 1280×960 live stream encoded by the Pi's
@@ -254,11 +338,59 @@ With `cma=` on the kernel command line the rule also links
 * No Raspberry Pi 5.
 * No network endpoints of its own: clients talk to the local Unix socket.
 
-This project was built with AI coding agents.
+## FAQ
+
+**Do I need tintype?**
+No. ocellus alone gives you a Unix socket and the `ocellusctl` test tool. For
+a dashboard, photo library and timelapse, install tintype, its client.
+
+**Does it run on a Raspberry Pi 5?**
+No. The Pi 5 has no hardware H.264 encoder. Supported boards are the Pi Zero W,
+Zero 2 W, 3 and 4.
+
+**Which cameras work?**
+Camera Module v2 (IMX219), OV5647 (including NoIR), HQ (IMX477) and Camera
+Module 3 (IMX708; autofocus code paths are present but untested), detected
+automatically. Only the OV5647 on a Pi Zero W has had real testing.
+
+**Can it be reached over the network?**
+Not by itself: it has no network endpoints, only the local Unix socket.
+Clients such as tintype add HTTP and RTSP.
+
+**Why C++?**
+It talks to libcamera directly and has to fit a Pi Zero W's memory and CPU.
+See [ADR 0003](docs/adr/0003-cpp-on-libcamera.md).
+
+**Why does the camera turn off by itself?**
+On purpose: it starts with the first client and stops 10 s after the last one.
+Send `WAKE` ahead of a scheduled photo to have it ready.
+
+## Documentation
+
+The [`docs/`](docs/README.md) folder holds the design documents: RFDs
+(proposals) and ADRs (recorded decisions). The protocol is described in
+[`src/protocol.h`](src/protocol.h). Versions and what changed: the
+[GitHub Releases](https://github.com/rmsz005/pi-ocellus/releases) page.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) first, and follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[Apache License 2.0](LICENSE). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+[Apache License 2.0](LICENSE). Third-party notices (the 5x7 font, libraries the
+binary links): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Third-party notices (the 5x7 font, libraries the binary links): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-Security: [SECURITY.md](SECURITY.md).
+## Acknowledgements
+
+Built on [libcamera](https://libcamera.org) and the Raspberry Pi camera stack,
+and libjpeg-turbo for JPEG encoding. Releases are automated with
+[release-please](https://github.com/googleapis/release-please).
+
+This project was built with AI coding agents.

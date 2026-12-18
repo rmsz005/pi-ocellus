@@ -52,7 +52,7 @@ ocellus a brick that fits other people's tools.
 
 New endpoints only; the socket protocol and its version are unchanged.
 tintype can later read live video from ocellus's RTSP instead of its own
-bridge (tintype RFD on dropping mediamtx).
+bridge (tintype dropped mediamtx).
 
 ## Open questions
 

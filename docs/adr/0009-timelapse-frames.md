@@ -1,6 +1,6 @@
 # 0009. Timelapse video frames, made by the hardware encoder
 
-* Status: Superseded by tintype RFD 0013 (previews replace H.264 frames; the FRAME command was removed, protocol 2)
+* Status: Superseded by tintype (previews replace H.264 frames; the FRAME command was removed, protocol 2)
 * Date: 2026-10-03
 
 ## Context
