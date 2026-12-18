@@ -238,6 +238,8 @@ check it on connect.
 
 ## Benchmarks
 
+![ocellus benchmarks on a Raspberry Pi Zero W: focus assist per reading before and after, and CPU cost](docs/img/benchmarks.svg)
+
 Raspberry Pi Zero W (one ARMv6 core, no NEON), OV5647: stills 2592×1936,
 live 1280×960 at 8 fps. CPU is % of the single core, 30 s averages from
 `/proc` (tintype's `tools/pi-cpu.sh`).

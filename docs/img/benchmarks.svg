@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" role="img" aria-label="ocellus on a Raspberry Pi Zero W: focus assist per reading, 0.2.0 versus 0.2.1, and CPU at rest, live and focus">
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;fill:#97a39c;font-size:13.5px}
+.t{fill:#eef1ee;font-size:24px;font-weight:700}
+.h{fill:#eef1ee;font-size:15px;font-weight:600}
+.l{fill:#eef1ee;font-size:14px}
+.v{fill:#eef1ee;font-size:13px;font-weight:600}
+.big{fill:#e8b14b;font-size:34px;font-weight:700}
+</style>
+<rect width="960" height="560" rx="18" fill="#111413"/>
+<text x="32" y="50" class="t">ocellus on a Raspberry Pi Zero W</text>
+<text x="32" y="76">One ARMv6 core, no NEON, OV5647 5 MP. Focus assist, one reading (928×768 box), 0.2.0 → 0.2.1.</text>
+<rect x="760" y="38" width="12" height="12" rx="3" fill="#4b5450"/><text x="778" y="49">0.2.0</text>
+<rect x="842" y="38" width="12" height="12" rx="3" fill="#e8b14b"/><text x="860" y="49">0.2.1+</text>
+<line x1="32" y1="96" x2="928" y2="96" stroke="#262c29"/>
+
+<text x="32" y="132" class="l">Wait for the frame</text>
+<rect x="250" y="116" width="560" height="14" rx="4" fill="#4b5450"/><text x="818" y="128" class="v">645 ms</text>
+<rect x="250" y="134" width="224" height="14" rx="4" fill="#e8b14b"/><text x="482" y="146" class="v">258 ms</text>
+
+<text x="32" y="188" class="l">Subject tracking</text>
+<rect x="250" y="172" width="57" height="14" rx="4" fill="#4b5450"/><text x="315" y="184" class="v">66 ms</text>
+<rect x="250" y="190" width="30" height="14" rx="4" fill="#e8b14b"/><text x="288" y="202" class="v">34 ms</text>
+
+<text x="32" y="244" class="l">Sharpness</text>
+<rect x="250" y="228" width="26" height="14" rx="4" fill="#4b5450"/><text x="284" y="240" class="v">30 ms</text>
+<rect x="250" y="246" width="14" height="14" rx="4" fill="#e8b14b"/><text x="272" y="258" class="v">16 ms</text>
+
+<text x="32" y="300" class="l">Crop and overview JPEGs</text>
+<rect x="250" y="284" width="165" height="14" rx="4" fill="#4b5450"/><text x="423" y="296" class="v">~190 ms</text>
+<rect x="250" y="302" width="30" height="14" rx="4" fill="#e8b14b"/><text x="288" y="314" class="v">~35 ms</text>
+
+<text x="32" y="356" class="l" style="font-weight:700">CPU per reading</text>
+<rect x="250" y="340" width="295" height="14" rx="4" fill="#4b5450"/><text x="553" y="352" class="v">340 ms</text>
+<rect x="250" y="358" width="117" height="14" rx="4" fill="#e8b14b"/><text x="375" y="370" class="v">135 ms</text>
+
+<line x1="32" y1="396" x2="928" y2="396" stroke="#262c29"/>
+<text x="32" y="428" class="h">What it costs now (share of the single core, 30 s averages)</text>
+
+<text x="32" y="486" class="big">8%</text>
+<text x="32" y="510">live view, any number of viewers</text>
+<text x="32" y="528">H.264 in hardware, timestamp</text>
+
+<text x="340" y="486" class="big">28%</text>
+<text x="340" y="510">focus assist, 2 readings a second</text>
+<text x="340" y="528">340 ms → 135 ms of CPU per reading</text>
+
+<text x="660" y="486" class="big">11 s → 70 ms</text>
+<text x="660" y="510">processing a 5 MP frame</text>
+<text x="660" y="528">copy out of camera memory in one pass</text>
+</svg>
